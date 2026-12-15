@@ -294,10 +294,15 @@ cursor: pointer;
 
 /* Text Options Panel */
 .text-options {
+position: fixed;
+z-index: 200;
+background: white;
+border: 1px solid #ddd;
+border-radius: 6px;
+box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+padding: 10px;
 display: none;
-border-top: 1px solid #ddd;
-padding-top: 10px;
-margin-top: 10px;
+min-width: 260px;
 }
 
 .text-options.visible {
@@ -381,25 +386,42 @@ background: #219a52;
 <body>
 
 <div id="tool-dock">
-<button id="tool-pin" type="button" aria-label="Show corkboard tools" title="Hover to show tools">●</button>
+<button id="tool-pin" type="button" aria-label="Show corkboard tools" title="Hover to show tools">&#9679;</button>
 <div id="controls">
 <div class="control-group">
 <label for="string-color">String Color:</label>
 <input type="color" id="string-color" value="#ff3b30">
 <button id="delete-selected" type="button">
-🗑 Delete Selected
+&#128465; Delete Selected
 </button>
 </div>
 
 <div class="control-group">
 <button id="save-board" class="tool-button" type="button">Save JSON</button>
 <button id="load-board" class="tool-button" type="button">Load JSON</button>
-<button id="add-text-btn" class="tool-button" type="button">✏️ Add Text</button>
+<button id="add-text-btn" class="tool-button" type="button">&#9999;&#65039; Add Text</button>
 <input id="load-file" type="file" accept=".json,application/json">
 </div>
 <div class="control-group">
 <button id="export-jpeg" class="tool-button" type="button">Export JPEG</button>
 <button id="export-svg" class="tool-button" type="button">Export SVG</button>
+</div>
+
+<div class="hint">
+1. Drag and drop images onto the board<br>
+2. Click "Add Text" to create a text note<br>
+3. Click text to type; click & drag to move<br>
+4. Connect red pins; strings sag with gravity<br>
+5. Drag empty space to pan; scroll to zoom<br>
+6. Select an item/string and press Delete to remove<br>
+7. Drag bottom-right corner to resize
+</div>
+</div>
+</div>
+
+<div id="corkboard-container">
+<svg id="svg-layer"></svg>
+<div id="canvas"></div>
 </div>
 
 <div id="text-options" class="text-options">
@@ -428,27 +450,10 @@ background: #219a52;
 </div>
 <div class="text-options-row">
 <label>Align:</label>
-<button class="align-btn active" data-align="left" title="Align Left">≡</button>
-<button class="align-btn" data-align="center" title="Align Center">≡</button>
-<button class="align-btn" data-align="right" title="Align Right">≡</button>
+<button class="align-btn active" data-align="left" title="Align Left">&#8801;</button>
+<button class="align-btn" data-align="center" title="Align Center">&#8801;</button>
+<button class="align-btn" data-align="right" title="Align Right">&#8801;</button>
 </div>
-</div>
-
-<div class="hint">
-1. Drag and drop images onto the board<br>
-2. Click "Add Text" to create a text note<br>
-3. Click text to type; click & drag to move<br>
-4. Connect red pins; strings sag with gravity<br>
-5. Drag empty space to pan; scroll to zoom<br>
-6. Select an item/string and press Delete to remove<br>
-7. Drag bottom-right corner to resize
-</div>
-</div>
-</div>
-
-<div id="corkboard-container">
-<svg id="svg-layer"></svg>
-<div id="canvas"></div>
 </div>
 
 <script>
@@ -499,6 +504,7 @@ let tempLine = null;
 let selectedItem = null;
 let selectedConnection = null;
 let isEditingText = false;
+let editingTextItem = null;
 let pendingTextEdit = null;
 
 let itemCount = 0;
@@ -509,6 +515,9 @@ const transformStr = `translate(${panX}px, ${panY}px) scale(${zoom})`;
 canvas.style.transform = transformStr;
 svgLayer.style.transform = transformStr;
 drawConnections();
+if (isEditingText && editingTextItem) {
+positionTextOptionsAboveItem(editingTextItem);
+}
 }
 
 updateTransform();
@@ -594,12 +603,32 @@ updateTextOptionsVisibility();
 }
 
 function updateTextOptionsVisibility() {
-if (selectedItem && selectedItem.classList.contains('text-item')) {
+if (isEditingText && editingTextItem) {
 textOptionsPanel.classList.add('visible');
-syncTextOptionsFromItem(selectedItem);
+syncTextOptionsFromItem(editingTextItem);
+positionTextOptionsAboveItem(editingTextItem);
 } else {
 textOptionsPanel.classList.remove('visible');
 }
+}
+
+function positionTextOptionsAboveItem(item) {
+if (!item || !textOptionsPanel.classList.contains('visible')) return;
+
+const rect = item.getBoundingClientRect();
+const panelWidth = textOptionsPanel.offsetWidth || 260;
+const panelHeight = textOptionsPanel.offsetHeight || 120;
+
+let left = rect.left + (rect.width - panelWidth) / 2;
+let top = rect.top - panelHeight - 8;
+
+left = Math.max(5, Math.min(left, window.innerWidth - panelWidth - 5));
+if (top < 5) {
+top = rect.bottom + 8;
+}
+
+textOptionsPanel.style.left = left + 'px';
+textOptionsPanel.style.top = top + 'px';
 }
 
 function syncTextOptionsFromItem(item) {
@@ -1010,7 +1039,6 @@ item.appendChild(textContent);
 item.appendChild(resizeHandle);
 canvas.appendChild(item);
 
-// Prevent drag when editing text
 textContent.addEventListener('mousedown', e => {
 if (document.activeElement === textContent) {
 e.stopPropagation();
@@ -1020,11 +1048,19 @@ return;
 
 textContent.addEventListener('focus', () => {
 isEditingText = true;
+editingTextItem = item;
 selectItem(item);
+updateTextOptionsVisibility();
 });
 
 textContent.addEventListener('blur', () => {
+setTimeout(() => {
+const active = document.activeElement;
+if (active && textOptionsPanel.contains(active)) return;
 isEditingText = false;
+editingTextItem = null;
+updateTextOptionsVisibility();
+}, 0);
 });
 
 textContent.addEventListener('dblclick', e => {
@@ -1035,13 +1071,10 @@ textContent.focus();
 item.addEventListener('mousedown', e => {
 if (e.target.classList.contains('pin')) return;
 
-// If clicking on text content and we're not already editing
 if (e.target === textContent && document.activeElement !== textContent) {
     selectItem(item);
     item.style.zIndex = 30;
 
-    // Set up pending edit: if user just clicks (no drag), focus text.
-    // If they move the mouse > 5px, it becomes a drag instead.
     pendingTextEdit = {
         item: item,
         textContent: textContent,
@@ -1049,7 +1082,6 @@ if (e.target === textContent && document.activeElement !== textContent) {
         startY: e.clientY
     };
 
-    // Also prepare drag values in case it becomes a drag
     activeItem = item;
     const point = screenToBoard(e.clientX, e.clientY);
     itemOffsetX = point.x - (parseFloat(item.style.left) || 0);
@@ -1060,7 +1092,6 @@ if (e.target === textContent && document.activeElement !== textContent) {
     return;
 }
 
-// If already editing, let text editing take over
 if (document.activeElement === textContent) {
 return;
 }
@@ -1075,13 +1106,11 @@ if (e.target.classList.contains('resize-handle')) {
     resizeStartWidth = item.offsetWidth;
     resizeStartHeight = item.offsetHeight;
 
-    // Decide whether font should scale during this resize
     resizeBaseWidth = item.offsetWidth;
     resizeBaseFontSize = parseFloat(textContent.style.fontSize) || 18;
     const textHeight = textContent.scrollHeight;
     const itemContentHeight = Math.max(1, item.offsetHeight - 45);
     const fillRatio = textHeight / itemContentHeight;
-    // Only scale font when text fills 35%–95% of the box (not too short, not overflowing)
     resizeShouldScaleFont = (fillRatio >= 0.35 && fillRatio <= 0.95);
 } else {
 isDraggingItem = true;
@@ -1115,7 +1144,6 @@ svgLayer.appendChild(tempLine);
 e.stopPropagation();
 });
 
-// Auto-resize height based on content
 textContent.addEventListener('input', () => {
 if (item.offsetHeight > defaultHeight && !isResizingItem) {
 const contentHeight = textContent.scrollHeight + 40;
@@ -1173,7 +1201,7 @@ if (e.target.classList.contains('resize-handle')) {
     resizeStartY = e.clientY;
     resizeStartWidth = item.offsetWidth;
     resizeStartHeight = item.offsetHeight;
-    resizeShouldScaleFont = false; // Image items don't scale font
+    resizeShouldScaleFont = false;
 } else {
 isDraggingItem = true;
 const point = screenToBoard(e.clientX, e.clientY);
@@ -1206,8 +1234,6 @@ svgLayer.appendChild(tempLine);
 e.stopPropagation();
 });
 }
-
-// === Text Options Event Handlers ===
 
 function applyTextOption(prop, value) {
 if (!selectedItem || !selectedItem.classList.contains('text-item')) return;
@@ -1253,8 +1279,6 @@ applyTextOption('align', btn.dataset.align);
 });
 });
 
-// === Add Text Button ===
-
 addTextBtn.addEventListener('click', () => {
 const centerBoard = screenToBoard(
 container.clientWidth / 2,
@@ -1265,8 +1289,6 @@ x: centerBoard.x - 120,
 y: centerBoard.y - 90
 });
 });
-
-// === Save/Load/Export Buttons ===
 
 saveButton.addEventListener('click', saveBoard);
 exportJpegButton.addEventListener('click', exportJpeg);
@@ -1289,13 +1311,11 @@ reader.onerror = () => alert('Could not read the selected JSON file.');
 reader.readAsText(file);
 });
 
-// === Keyboard ===
-
 window.addEventListener('keydown', e => {
-// Allow Escape to exit text editing
 if (e.key === 'Escape' && document.activeElement && document.activeElement.classList.contains('text-content')) {
 document.activeElement.blur();
 isEditingText = false;
+editingTextItem = null;
 return;
 }
 
@@ -1311,13 +1331,13 @@ deleteSelected();
 }
 });
 
-// === Pan ===
-
 function beginPan(e) {
 clearSelection();
 if (document.activeElement && document.activeElement.classList.contains('text-content')) {
 document.activeElement.blur();
 isEditingText = false;
+editingTextItem = null;
+updateTextOptionsVisibility();
 }
 isPanning = true;
 startX = e.clientX - panX;
@@ -1338,14 +1358,14 @@ clearSelection();
 if (document.activeElement && document.activeElement.classList.contains('text-content')) {
 document.activeElement.blur();
 isEditingText = false;
+editingTextItem = null;
+updateTextOptionsVisibility();
 }
 isPanning = true;
 startX = e.clientX - panX;
 startY = e.clientY - panY;
 }
 });
-
-// === Zoom ===
 
 container.addEventListener('wheel', e => {
 e.preventDefault();
@@ -1364,8 +1384,6 @@ panY = cursorY - boardY * newZoom;
 zoom = newZoom;
 updateTransform();
 }, { passive: false });
-
-// === File Drop ===
 
 container.addEventListener('dragover', e => {
 e.preventDefault();
@@ -1405,14 +1423,11 @@ reader.readAsDataURL(file);
 });
 });
 
-// === Mouse Move ===
-
 window.addEventListener('mousemove', e => {
     if (pendingTextEdit) {
         const dx = e.clientX - pendingTextEdit.startX;
         const dy = e.clientY - pendingTextEdit.startY;
         if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-            // It's a drag, not a click — cancel the edit
             pendingTextEdit = null;
             isDraggingItem = true;
         }
@@ -1432,7 +1447,6 @@ activeItem.style.width = newWidth + 'px';
 activeItem.style.height = newHeight + 'px';
 activeItem.style.maxWidth = 'none';
 
-// Scale text font size only when appropriate (text fills box reasonably)
 if (activeItem.classList.contains('text-item') && resizeShouldScaleFont) {
     const textContent = activeItem.querySelector('.text-content');
     if (textContent) {
@@ -1464,10 +1478,7 @@ tempLine.setAttribute('y2', boardPoint.y);
 }
 });
 
-// === Mouse Up ===
-
 window.addEventListener('mouseup', e => {
-    // If it was a simple click on text (didn't move), enter edit mode
     if (pendingTextEdit) {
         pendingTextEdit.textContent.focus();
         pendingTextEdit = null;
@@ -1511,7 +1522,12 @@ drawConnections();
 }
 });
 
-window.addEventListener('resize', drawConnections);
+window.addEventListener('resize', () => {
+drawConnections();
+if (isEditingText && editingTextItem) {
+positionTextOptionsAboveItem(editingTextItem);
+}
+});
 </script>
 
 </body>
